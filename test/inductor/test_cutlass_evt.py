@@ -1,4 +1,5 @@
 # Owner(s): ["module: inductor"]
+import contextlib
 import unittest
 
 import sympy
@@ -13,9 +14,6 @@ from torch._inductor.ir import ComputedBuffer, FixedLayout, PermuteView, Pointwi
 from torch._inductor.scheduler import BaseSchedulerNode
 from torch._inductor.utils import OrderedSet
 from torch.testing._internal.common_cuda import (
-    IS_SM100,
-    IS_SM90,
-    SM120OrLater,
     SM90OrLater,
 )
 from torch.testing._internal.common_device_type import skipCUDAIf, skipXPUIf
@@ -117,6 +115,20 @@ class MockComputedBuffer(ComputedBuffer):
     def num_reads(self):
         # Needed to not inline in ComputedBuffer
         return 1
+
+
+def _is_supported_cuda_evt_arch(arch):
+    return arch == 90 or str(arch).startswith("10")
+
+
+def _is_unsupported_cuda_evt_arch(arch):
+    return GPU_TYPE == "cuda" and not _is_supported_cuda_evt_arch(arch)
+
+
+def _maybe_expect_unsupported_cuda_evt_arch(test_case, arch):
+    if _is_unsupported_cuda_evt_arch(arch):
+        return test_case.assertRaisesRegex(KeyError, str(arch))
+    return contextlib.nullcontext()
 
 
 class TestCutlassEVT(TestCase):
@@ -382,18 +394,21 @@ return tmp_1, D""",
             )
 
     @skipXPUIf(not Xe2_Or_Later, "Unsupported platform")
-    @skipCUDAIf(not (IS_SM90 or IS_SM100), "need sm_90 or sm_100")
+    @skipCUDAIf(not SM90OrLater, "need sm_90")
     @unittest.skipIf(not try_import_cutlass(), "requires cutlass")
     def test_evt_argument_codegen(self):
         from torch._inductor.codegen.cutlass.utils import cutlass_arch
 
         arch = int(cutlass_arch(GPU_TYPE))
-        epilogue_functor = _trace(BIAS_CODE, EXAMPLE_TENSORS, arch)
-        code = _render_argument_type(
-            epilogue_functor,
-            _create_mock_buffer_name_map(EXAMPLE_TENSORS),
-            lambda x: int(x),
-        )[0]
+        with _maybe_expect_unsupported_cuda_evt_arch(self, arch):
+            epilogue_functor = _trace(BIAS_CODE, EXAMPLE_TENSORS, arch)
+            code = _render_argument_type(
+                epilogue_functor,
+                _create_mock_buffer_name_map(EXAMPLE_TENSORS),
+                lambda x: int(x),
+            )[0]
+        if _is_unsupported_cuda_evt_arch(arch):
+            return
         if GPU_TYPE == "xpu":
             self.assertExpectedInline(
                 code,
@@ -444,7 +459,7 @@ return tmp_1, D""",
             )
 
     @skipXPUIf(not Xe2_Or_Later, "Unsupported platform")
-    @skipCUDAIf(not (IS_SM90 or IS_SM100), "need sm_90 or sm_100")
+    @skipCUDAIf(not SM90OrLater, "need sm_90")
     @unittest.skipIf(not try_import_cutlass(), "requires cutlass")
     def test_evt_argument_codegen_return_accumulator(self):
         from torch._inductor.codegen.cutlass.utils import cutlass_arch
@@ -472,12 +487,15 @@ def fn(accum, bias):
             ),
         }
 
-        epilogue_functor = _trace(code, example_tensors, arch)
-        code = _render_argument_type(
-            epilogue_functor,
-            _create_mock_buffer_name_map(example_tensors),
-            lambda x: int(x),
-        )[0]
+        with _maybe_expect_unsupported_cuda_evt_arch(self, arch):
+            epilogue_functor = _trace(code, example_tensors, arch)
+            code = _render_argument_type(
+                epilogue_functor,
+                _create_mock_buffer_name_map(example_tensors),
+                lambda x: int(x),
+            )[0]
+        if _is_unsupported_cuda_evt_arch(arch):
+            return
 
         if GPU_TYPE == "xpu":
             self.assertExpectedInline(
@@ -509,21 +527,27 @@ def fn(accum, bias):
             )
 
     @skipXPUIf(not Xe2_Or_Later, "Unsupported platform")
-    @skipCUDAIf(not (IS_SM90 or IS_SM100), "need sm_90 or sm_100")
+    @skipCUDAIf(not SM90OrLater, "need sm_90")
     @unittest.skipIf(not try_import_cutlass(), "requires cutlass")
     def test_evt_codegen(self):
-        _, _, code, _ = trace(
-            BIAS_CODE,
-            EXAMPLE_TENSORS,
-            DataType.f32,
-            DataType.f32,
-            MockTileDescription(),
-            EpilogueScheduleType.ScheduleAuto,
-            _create_mock_buffer_name_map(EXAMPLE_TENSORS),
-            lambda x: x,  # static shapes
-            device_type=GPU_TYPE,
-        )
-        if IS_SM90:
+        from torch._inductor.codegen.cutlass.utils import cutlass_arch
+
+        arch = int(cutlass_arch(GPU_TYPE))
+        with _maybe_expect_unsupported_cuda_evt_arch(self, arch):
+            _, _, code, _ = trace(
+                BIAS_CODE,
+                EXAMPLE_TENSORS,
+                DataType.f32,
+                DataType.f32,
+                MockTileDescription(),
+                EpilogueScheduleType.ScheduleAuto,
+                _create_mock_buffer_name_map(EXAMPLE_TENSORS),
+                lambda x: x,  # static shapes
+                device_type=GPU_TYPE,
+            )
+        if _is_unsupported_cuda_evt_arch(arch):
+            return
+        if arch == 90:
             self.assertExpectedInline(
                 code,
                 """\
@@ -626,7 +650,7 @@ using StrideD = cute::Stride<int64_t, cute::Int<1>, cute::Int<0>>;
 """,
             )
 
-        if IS_SM100:
+        if str(arch).startswith("10"):
             self.assertExpectedInline(
                 code,
                 """\
