@@ -591,6 +591,14 @@ def convolution(
         kwargs["bias"] = None  # type: ignore[typeddict-unknown-key]
         ordered_kwargs_for_cpp_kernel.insert(0, "bias")
     else:
+        # Bias can arrive as a generic View (for example from flatten()).
+        # Canonicalize it to a layout-backed contiguous tensor before we
+        # freeze layout for the backend conv call.
+        if isinstance(bias.data, ir.BaseView) and not isinstance(
+            bias.data, ir.ReinterpretView
+        ):
+            bias = ir.ExternKernel.require_contiguous(bias)
+
         args = [x, weight, bias]
         bias.realize()
         bias.freeze_layout()
