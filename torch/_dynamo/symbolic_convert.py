@@ -4349,6 +4349,7 @@ class InstructionTranslatorBase(
             kw_names = kw_names.as_python_constant()
         else:
             kw_names = self.kw_names.value if self.kw_names else ()
+        kw_names = cast(tuple[str, ...], kw_names)
 
         if inst.arg is None:
             raise AssertionError("expected inst.arg is not None to be true")
@@ -6047,7 +6048,7 @@ class InliningInstructionTranslator(InstructionTranslatorBase):
                 )
             name = inst.argval
             _fglobals_value, fglobals_vt, _ = self.get_globals_source_and_value(name)
-            self.output.side_effects.store_attr(fglobals_vt, name, value)
+            self.output.side_effects.store_generic_attr(fglobals_vt, name, value)
 
 
 class InliningGeneratorInstructionTranslator(InliningInstructionTranslator):
