@@ -1486,9 +1486,7 @@ class BuiltinVariable(BaseBuiltinVariable):
                         if arg.is_python_constant():
                             peeked_args.append(arg.as_python_constant())
                         elif isinstance(arg, LazyVariableTracker):
-                            can_peek, is_unrealized, value = (
-                                arg.try_peek_constant()
-                            )
+                            can_peek, is_unrealized, value = arg.try_peek_constant()
                             if not can_peek:
                                 break
                             peeked_args.append(value)
@@ -1503,9 +1501,7 @@ class BuiltinVariable(BaseBuiltinVariable):
                             if v.is_python_constant():
                                 peeked_kwargs[k] = v.as_python_constant()
                             elif isinstance(v, LazyVariableTracker):
-                                can_peek, is_unrealized, value = (
-                                    v.try_peek_constant()
-                                )
+                                can_peek, is_unrealized, value = v.try_peek_constant()
                                 if not can_peek:
                                     break
                                 peeked_kwargs[k] = value
@@ -1539,9 +1535,7 @@ class BuiltinVariable(BaseBuiltinVariable):
                                 )
                             else:
                                 if any_unrealized:
-                                    LazyVariableTracker.realize_all(
-                                        (args, kwargs)
-                                    )
+                                    LazyVariableTracker.realize_all((args, kwargs))
                                 return VariableTracker.build(tx, res)
 
                     # Fall back to the original check for UnspecializedPythonVariable
